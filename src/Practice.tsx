@@ -248,6 +248,8 @@ export default function Practice({
     let heardText = ''
     let failed = false
     let stopping = false
+    let speechEndedAt: number | undefined
+    let lastResultFinal: boolean | undefined
     let pauseTimer: number | undefined
     const sessionTimer = window.setTimeout(stop, 45000)
     function clearPause() {
@@ -261,15 +263,30 @@ export default function Practice({
       if (stopping || recognizer.current !== recognition) return
       stopping = true
       clear()
-      recognition.stop()
+      if (speechEndedAt !== undefined && lastResultFinal && finalText && !failed) {
+        // The recogniser has already finalised the whole turn.
+        recognition.onend = recognition.onerror = null
+        recognition.abort()
+        finish()
+      } else {
+        recognition.stop()
+      }
     }
-    function waitForPause(delay = 1600) {
+    function waitForPause() {
       if (stopping) return
       clearPause()
-      pauseTimer = window.setTimeout(stop, delay)
+      const pause = lastResultFinal === false ? 2500 : 1600
+      const elapsed = speechEndedAt === undefined ? 0 : performance.now() - speechEndedAt
+      pauseTimer = window.setTimeout(stop, Math.max(0, pause - elapsed))
     }
-    recognition.onspeechstart = clearPause
-    recognition.onspeechend = () => waitForPause()
+    recognition.onspeechstart = () => {
+      speechEndedAt = undefined
+      clearPause()
+    }
+    recognition.onspeechend = () => {
+      speechEndedAt ??= performance.now()
+      waitForPause()
+    }
     recognition.onresult = (event) => {
       const results = Array.from(event.results)
       heardText = results
@@ -281,7 +298,8 @@ export default function Practice({
         .map((result) => result[0]?.transcript.trim() ?? '')
         .join(' ')
         .trim()
-      waitForPause(results.at(-1)?.isFinal === false ? 2500 : 1600)
+      lastResultFinal = results.at(-1)?.isFinal
+      waitForPause()
     }
     recognition.onerror = (event) => {
       clear()
@@ -300,7 +318,8 @@ export default function Practice({
               ),
         )
     }
-    recognition.onend = () => {
+    recognition.onend = finish
+    function finish() {
       if (recognizer.current !== recognition || !mounted.current) return
       clear()
       micControls.current = null

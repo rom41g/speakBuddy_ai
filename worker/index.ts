@@ -260,8 +260,10 @@ export default {
     )
 
     if (origin && !allowed) return json({ error: 'origin' }, 403)
-    if (request.method === 'OPTIONS')
+    if (request.method === 'OPTIONS') {
+      if (allowed) headers.set('Access-Control-Max-Age', '600')
       return new Response(null, { status: allowed ? 204 : 403, headers })
+    }
     if (url.pathname === '/api/config' && request.method === 'GET') {
       let ready = false
       if (local) {
