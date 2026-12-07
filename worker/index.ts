@@ -1,6 +1,7 @@
 import { academyBooks, academyPronunciations, getAcademyUnit } from '../shared/academy'
 import { normalizedHeadword } from '../shared/britishDictionary'
 import { cambridgePronunciation } from './cambridge'
+import { wiktionaryPronunciation } from './wiktionary'
 import { cloudChatModel, generateReply } from './chat'
 import type { ChatProviders } from './chat'
 import { containsContact, phrases, roles, topics } from '../shared/lessons'
@@ -287,6 +288,23 @@ export default {
         dictionary,
         pronunciation: ready ? 'local' : azure ? 'azure' : null,
       })
+    }
+    if (url.pathname === '/api/dictionary' && request.method === 'GET') {
+      if (!allowed) return json({ error: 'origin' }, 403)
+      const word = normalizedHeadword(url.searchParams.get('q') ?? '')
+      if (!word) return json({ error: 'headword' }, 400)
+      try {
+        const ip = request.headers.get('CF-Connecting-IP') ?? 'local'
+        const rate = await env.RATE_LIMITER.limit({ key: `dictionary:${ip}` })
+        if (!rate.success) return json({ error: 'limit' }, 429)
+        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(4500)])
+        const entry = await wiktionaryPronunciation(word, signal)
+        if (!entry) return json({ error: 'not-found' }, 404)
+        headers.set('Cache-Control', 'private, max-age=3600')
+        return json(entry)
+      } catch {
+        return json({ error: 'upstream' }, 502)
+      }
     }
     if (
       !['/api/chat', '/api/speech', '/api/pronunciation', '/api/dictionary'].includes(

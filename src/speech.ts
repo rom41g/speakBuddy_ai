@@ -1,4 +1,5 @@
-import { playBuddyAudio } from './buddyAudio'
+import { buddyAudio } from './api'
+import { playBufferedAudio } from './audioPlayback'
 import { stopDictionaryAudio } from './dictionaryAudio'
 
 type Recognition = {
@@ -170,7 +171,7 @@ export function speak(
       started()
     }).catch(() => 'unavailable' as const)
     if (!buddy || status === 'ended' || browserStarted || signal.aborted) return status
-    const fallback = await playBuddyAudio(spoken, rate, signal, started)
+    const fallback = await playBufferedAudio(`speech:${spoken}`, () => buddyAudio(spoken, signal), rate, signal, started)
     return status === 'blocked' && fallback === 'unavailable' ? status : fallback
   }
 

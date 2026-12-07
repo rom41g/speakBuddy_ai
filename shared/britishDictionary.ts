@@ -1,15 +1,22 @@
 import lexicon from './academy/lexicon.json'
 
+export type PronunciationRecording = {
+  audioUrl: string
+  creditUrl: string
+}
+
 export type BritishForm = {
   ipa: string
   sense?: 'base' | 'past' | 'verb' | 'noun'
   file?: string
+  recording?: PronunciationRecording
 }
 export type BritishPronunciation = {
   word: string
   forms: BritishForm[]
   url: string
   ru?: string
+  recording?: PronunciationRecording
   source?: 'wiktionary' | 'composed' | 'phonemized' | 'cambridge'
 }
 
@@ -56,14 +63,14 @@ export function normalizedHeadword(input: string) {
 export function pronunciationQuestion(text: string) {
   const query = text
     .trim()
-    .replace(/^(?:hi|hello|hey)(?:,? buddy)?[!.]\s+/i, '')
-    .replace(/[!?.,]+$/, '')
+    .replace(/^(?:(?:hi|hello|hey)(?:,? buddy)?|buddy)[!.,:]\s*/i, '')
+    .replace(/[\s!?.,]+$/, '')
     .trim()
   const meaning = query.match(/^what does (.+?) mean$/i)?.[1]
   const direct =
     query.match(/^how (?:is|are) (.+?) pronounced$/i)?.[1] ?? meaning
   const english =
-    /^(?:how (?:do (?:you|i) pronounce|to pronounce)|(?:please )?(?:(?:can|could|would) you )?(?:tell me how to )?pronounce|(?:show (?:me )?|what(?:['’]s| is) )?(?:the )?(?:british |uk )?(?:ipa(?: transcription)?|pronunciation) (?:of|for)|translate)\s+/i
+    /^(?:how (?:(?:do|should|can) (?:you|i) pronounce|to pronounce)|(?:please )?(?:(?:can|could|would) you )?(?:tell me how to )?pronounce|(?:show (?:me )?|what(?:['’]s| is) )?(?:the )?(?:british |uk )?(?:ipa(?: transcription)?|pronunciation) (?:of|for)|translate)[,:]?\s+/i
   const russian =
     /^(?:как (?:правильно )?(?:произносится|произнести|переводится|перевести)|произнеси|переведи|что значит|(?:британская )?транскрипция|ipa)(?: по-британски)?\s+/i
   const prefix = query.match(english) ?? query.match(russian)
@@ -71,23 +78,18 @@ export function pronunciationQuestion(text: string) {
   if (!target) return
   const word = normalizedHeadword(
     target
-      .replace(/^(?:(?:the )?word|слово|слова)\s+/i, '')
+      .replace(/^(?:(?:the )?word|слово|слова)[:]?\s+/i, '')
       .replace(
         /,?\s+(?:please|in (?:russian|british english|the uk)|по-британски|на (?:русский|британском английском))$/i,
         '',
       )
-      .replace(/^["“«‘']+|["”»’']+$/g, ''),
+      .replace(/^["“«‘'`]+|["”»’'`]+$/g, '')
+      .replace(/[?!.,]+$/, ''),
   )
-  if (
-    (meaning ||
-      /^(?:translate|переведи|что значит|как (?:правильно )?переводится|как (?:правильно )?перевести)\s/iu.test(
-        query,
-      )) &&
-    word &&
-    !britishPronunciation(word).forms.length
-  )
-    return undefined
-  return word
+  const translation = Boolean(meaning) ||
+    /^(?:translate|переведи|что значит|как (?:правильно )?переводится|как (?:правильно )?перевести)\s/iu.test(query)
+  if (!word || (translation && !britishPronunciation(word).forms.length)) return undefined
+  return { word, play: !translation }
 }
 
 export function britishPronunciation(word: string): BritishPronunciation {

@@ -3,6 +3,7 @@ import { Volume2 } from 'lucide-react'
 import type {
   BritishForm,
   BritishPronunciation,
+  PronunciationRecording,
 } from '../shared/britishDictionary'
 import type { Translate } from './App'
 import { playDictionaryAudio } from './dictionaryAudio'
@@ -13,7 +14,7 @@ function WordAudio({
   word,
   t,
 }: {
-  form: BritishForm
+  form: Pick<BritishForm, 'file' | 'recording'> & { ipa?: string }
   word: string
   t: Translate
 }) {
@@ -23,7 +24,7 @@ function WordAudio({
       <button
         className="icon-button"
         type="button"
-        aria-label={`${t('Словарное аудио', 'Dictionary audio')} ${word} /${form.ipa}/`}
+        aria-label={`${t('Словарное аудио', 'Dictionary audio')} ${word}${form.ipa ? ` /${form.ipa}/` : ''}`}
         onClick={() => {
           stopSpeaking()
           void playDictionaryAudio(form).then((status) =>
@@ -39,6 +40,16 @@ function WordAudio({
         </span>
       )}
     </span>
+  )
+}
+
+function RecordingCredit({ recording }: { recording: PronunciationRecording }) {
+  return (
+    <small>
+      <a href={recording.creditUrl} target="_blank" rel="noopener noreferrer">
+        Wikimedia Commons
+      </a>
+    </small>
   )
 }
 
@@ -70,19 +81,29 @@ export default function DictionaryCard({
               <span className="uk-ipa">UK</span>{' '}
               <span className="ipa">/{form.ipa}/</span>
               {form.sense && <small>{senses[form.sense]}</small>}
-              {form.file && (
+              {(form.file || form.recording) && (
                 <WordAudio form={form} word={entry.word} t={t} />
               )}
+              {form.recording && <RecordingCredit recording={form.recording} />}
             </li>
           ))}
         </ul>
       ) : (
         <p>
           {t(
-            'Открой словарную статью, чтобы посмотреть IPA и послушать вариант UK.',
-            'Open the dictionary to see the IPA and hear UK pronunciation.',
+            'Британская IPA не найдена.',
+            'British IPA was not found.',
           )}
         </p>
+      )}
+      {entry.recording ? (
+        <p className="dictionary-audio">
+          {t('Британская запись', 'British recording')}{' '}
+          <WordAudio form={{ recording: entry.recording }} word={entry.word} t={t} />{' '}
+          <RecordingCredit recording={entry.recording} />
+        </p>
+      ) : entry.forms.length > 0 && !entry.forms.some(({ file, recording }) => file || recording) && (
+        <p>{t('Британская запись не найдена.', 'A British recording was not found.')}</p>
       )}
       <a href={entry.url} target="_blank" rel="noopener noreferrer">
         {entry.source === 'composed'

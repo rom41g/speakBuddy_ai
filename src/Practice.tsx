@@ -31,7 +31,7 @@ import type {
 } from '../shared/lessons'
 import { api, ApiError } from './api'
 import DictionaryCard from './DictionaryCard'
-import { unlockBuddyAudio } from './buddyAudio'
+import { unlockAudio } from './audioPlayback'
 import { browserChat } from './browserChat'
 import type { ModelStatus } from './localChat'
 import { playDictionaryAudio } from './dictionaryAudio'
@@ -240,7 +240,7 @@ export default function Practice({
   function startMic() {
     if (!SpeechRecognition || recognizer.current || pending || finished) return
     stopSpeaking()
-    unlockBuddyAudio()
+    unlockAudio()
     setPlayback(undefined)
     setError('')
     const recognition = new SpeechRecognition()
@@ -384,7 +384,7 @@ export default function Practice({
       return
     }
     const text = spoken ? formatSpokenText(raw).slice(0, 300) : raw
-    const headword = pronunciationQuestion(text)
+    const lookup = pronunciationQuestion(text)
     const wantsHint = !open && mode !== 'guess' && hints && asksForHelp(text)
     stopSpeaking()
     setPlayback(undefined)
@@ -398,20 +398,29 @@ export default function Practice({
     let resolveAudio: ((rest: string) => void) | undefined
     const step = turn + 1
 
-    if (headword) {
+    if (lookup) {
+      const { word: headword } = lookup
       let pronunciation = britishPronunciation(headword)
-      if (!pronunciation.forms.length && dictionaryAccess) {
+      if (!pronunciation.forms.length) {
+        const signal = localModel.current?.signal
+        if (!signal) return
         setPending(true)
+        const path = `dictionary?q=${encodeURIComponent(headword)}`
         const found = await api<BritishPronunciation>(
-          `dictionary?q=${encodeURIComponent(headword)}`,
-          {
+          path,
+          { signal },
+        ).catch(() => undefined)
+        if (found) pronunciation = found
+        if (!pronunciation.forms.length && !pronunciation.recording && dictionaryAccess && !signal.aborted) {
+          const licensed = await api<BritishPronunciation>(path, {
             method: 'POST',
             headers: { 'X-Demo-Code': dictionaryAccess },
-          },
-        ).catch(() => undefined)
-        if (!mounted.current) return
+            signal,
+          }).catch(() => undefined)
+          if (licensed?.forms.length) pronunciation = licensed
+        }
+        if (signal.aborted) return
         setPending(false)
-        if (found) pronunciation = found
       }
       reply = {
         role: 'assistant',
@@ -515,12 +524,14 @@ export default function Practice({
     }
     if (!mounted.current) return
     report({ turns: 1, voice: spoken ? 1 : 0 })
-    if (!open && !headword && !wantsHint) setTurn(step)
+    if (!open && !lookup && !wantsHint) setTurn(step)
     setMessages([...history, { ...reply, voiceOnly: spoken }])
-    if (autoSpeak || spoken) {
-      const form = reply.pronunciation?.forms[0]
-      if (form?.file) {
-        void playDictionaryAudio(form).then((status) => {
+    if (autoSpeak || spoken || lookup?.play) {
+      const entry = reply.pronunciation
+      const sample = entry?.forms.find(({ file, recording }) => file || recording) ??
+        (entry?.recording ? { recording: entry.recording } : undefined)
+      if (sample) {
+        void playDictionaryAudio(sample, true).then((status) => {
           if (mounted.current && (status === 'blocked' || status === 'unavailable'))
             setPlayback(status)
         })
@@ -657,7 +668,7 @@ export default function Practice({
                   className="icon-button"
                   aria-label={t('Озвучить реплику Бадди', 'Play Buddy’s reply')}
                   onClick={() => {
-                    unlockBuddyAudio()
+                    unlockAudio()
                     listen(message.content)
                   }}
                 >
@@ -743,7 +754,7 @@ export default function Practice({
               className="input-row"
               onSubmit={(event) => {
                 event.preventDefault()
-                if (autoSpeak) unlockBuddyAudio()
+                if (autoSpeak || pronunciationQuestion(draft)?.play) unlockAudio()
                 void submit(draft)
               }}
             >

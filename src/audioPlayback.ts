@@ -1,10 +1,8 @@
-import { buddyAudio } from './api'
-
 let context: AudioContext | undefined
-let cached: { text: string; buffer: AudioBuffer } | undefined
+let cached: { key: string; buffer: AudioBuffer } | undefined
 
 // Request playback permission while the microphone, send or speaker button is tapped.
-export function unlockBuddyAudio() {
+export function unlockAudio() {
   try {
     context ??= new AudioContext()
     if (context.state !== 'running') void context.resume().catch(() => {})
@@ -13,21 +11,22 @@ export function unlockBuddyAudio() {
   }
 }
 
-export async function playBuddyAudio(
-  text: string,
+export async function playBufferedAudio(
+  key: string,
+  load: () => Promise<ArrayBuffer>,
   rate: number,
   signal: AbortSignal,
-  started: () => void,
+  started?: () => void,
 ): Promise<'ended' | 'blocked' | 'unavailable'> {
   if (!context) return 'unavailable'
   const audio = context
   try {
     signal.throwIfAborted()
-    if (cached?.text !== text) {
-      const bytes = await buddyAudio(text, signal)
+    if (cached?.key !== key) {
+      const bytes = await load()
       const buffer = await audio.decodeAudioData(bytes)
       signal.throwIfAborted()
-      cached = { text, buffer }
+      cached = { key, buffer }
     }
     if (audio.state !== 'running') return 'blocked'
 
@@ -49,7 +48,7 @@ export async function playBuddyAudio(
       source.start()
       source.onended = finish
       signal.addEventListener('abort', cancel, { once: true })
-      started()
+      started?.()
     })
     return 'ended'
   } catch {
