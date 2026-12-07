@@ -19,7 +19,7 @@ import {
 } from '../shared/britishDictionary'
 import type { BritishPronunciation } from '../shared/britishDictionary'
 import { freeChatOpening } from '../shared/chatPrompt'
-import { asksForHelp, replyFilter } from '../shared/chatReply'
+import { asksForHelp, distinctCorrection, replyFilter } from '../shared/chatReply'
 import { containsContact, lesson, picture, topics } from '../shared/lessons'
 import type {
   ChatRequest,
@@ -31,6 +31,7 @@ import type {
 } from '../shared/lessons'
 import { api, ApiError } from './api'
 import DictionaryCard from './DictionaryCard'
+import { unlockBuddyAudio } from './buddyAudio'
 import { browserChat } from './browserChat'
 import type { ModelStatus } from './localChat'
 import { playDictionaryAudio } from './dictionaryAudio'
@@ -228,17 +229,19 @@ export default function Practice({
   function listen(content: string, continuation?: Promise<string>) {
     speak(
       content,
-      level === 'Pre-A1' ? 0.88 : 0.96,
+      level === 'Pre-A1' ? 1.04 : 1.08,
       (status) => {
         if (mounted.current) setPlayback(status)
       },
-      continuation,
+      { buddy: true, continuation },
     )
   }
 
   function startMic() {
     if (!SpeechRecognition || recognizer.current || pending || finished) return
     stopSpeaking()
+    unlockBuddyAudio()
+    setPlayback(undefined)
     setError('')
     const recognition = new SpeechRecognition()
     recognition.lang = britishLocale
@@ -444,10 +447,11 @@ export default function Practice({
           .map(({ role, content }) => ({ role, content })),
         academy: academy?.id,
         step: open ? undefined : step,
+        spoken,
       }
       setQuotaFallback(false)
       let requestError: ApiError | undefined
-      let generated = await api<Message>('chat', {
+      let generated: Message | undefined = await api<Message>('chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -455,7 +459,8 @@ export default function Practice({
       })
         .then((response) => {
           const content = replyFilter(payload)(response.content)
-          return content ? { ...response, content } : undefined
+          const correction = distinctCorrection(payload, response.correction)
+          return content ? { ...response, content, correction } : undefined
         })
         .catch((cause) => {
           if (cause instanceof ApiError) requestError = cause
@@ -525,9 +530,8 @@ export default function Practice({
             ? reply.content.slice(spokenPrefix.length).trim()
             : ''
           : reply.content
-        const audio = [rest, reply.correction].filter(Boolean).join(' ')
-        if (resolveAudio) resolveAudio(audio)
-        else listen(audio)
+        if (resolveAudio) resolveAudio(rest)
+        else listen(rest)
       }
     }
     if (done) {
@@ -536,7 +540,7 @@ export default function Practice({
     }
   }
 
-  const audioStatus = playbackMessage(playback, t)
+  const audioStatus = playbackMessage(playback, t, true)
   const showAudioFallback = playback === 'blocked' || playback === 'unavailable'
 
   return (
@@ -652,13 +656,10 @@ export default function Practice({
                 <button
                   className="icon-button"
                   aria-label={t('Озвучить реплику Бадди', 'Play Buddy’s reply')}
-                  onClick={() =>
-                    listen(
-                      [message.content, message.correction]
-                        .filter(Boolean)
-                        .join(' '),
-                    )
-                  }
+                  onClick={() => {
+                    unlockBuddyAudio()
+                    listen(message.content)
+                  }}
                 >
                   <Volume2 size={19} />
                 </button>
@@ -742,6 +743,7 @@ export default function Practice({
               className="input-row"
               onSubmit={(event) => {
                 event.preventDefault()
+                if (autoSpeak) unlockBuddyAudio()
                 void submit(draft)
               }}
             >
@@ -785,19 +787,17 @@ export default function Practice({
                 <Send size={19} />
               </button>
             </form>
-            <p className="status" role="status">
-              {error ||
-                (listening
-                  ? t('Слушаю…', 'Listening…')
-                  : !SpeechRecognition
-                    ? t(
+            {(error || listening || !SpeechRecognition) && (
+              <p className="status" role="status">
+                {error ||
+                  (listening
+                    ? t('Слушаю…', 'Listening…')
+                    : t(
                         'Здесь доступен текстовый ввод.',
                         'Text input is available in this browser.',
-                      )
-                    : mode !== 'guess' && !quotaFallback
-                      ? t('Текст реплик обрабатывается в облаке.', 'Your messages are processed in the cloud.')
-                      : '')}
-            </p>
+                      ))}
+              </p>
+            )}
           </div>
         )}
         {finished && error && (

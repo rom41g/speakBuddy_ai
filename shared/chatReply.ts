@@ -17,6 +17,16 @@ const words = (text: string) =>
     .replace(/['’]/g, '')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
+
+export function distinctCorrection(input: ChatRequest, raw: unknown) {
+  if (input.spoken || typeof raw !== 'string') return undefined
+  const correction = raw.replace(/[*_`]/g, '').trim()
+  if (!correction || correction.length > 100 || containsContact(correction))
+    return undefined
+  const key = words(correction)
+  const latest = words(input.history.at(-1)?.content ?? '')
+  if (key && !` ${latest} `.includes(` ${key} `)) return correction
+}
 const introduction =
   /^(?:i(?:['’]m| am) (?:your (?:english )?friend )?buddy|my name(?:['’]s| is) buddy|this is buddy)\b\s*[,!:.–-]?\s*(?:and\s+)?/i
 const greeting = /^(?:hello|hi|hey)(?: there)?(?=[\s,!.?]|$)[\s,!.?]*/i

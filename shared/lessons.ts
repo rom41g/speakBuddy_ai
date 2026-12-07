@@ -179,6 +179,7 @@ export type ChatRequest = {
   academy?: string
   book?: AcademyBook
   step?: number
+  spoken?: boolean
 }
 
 export function lesson(

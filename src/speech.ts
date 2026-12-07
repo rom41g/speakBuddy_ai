@@ -1,3 +1,6 @@
+import { playBuddyAudio } from './buddyAudio'
+import { stopDictionaryAudio } from './dictionaryAudio'
+
 type Recognition = {
   lang: string
   continuous: boolean
@@ -45,15 +48,15 @@ export function stopSpeaking() {
 }
 
 export function selectBritishVoice(voices: readonly SpeechSynthesisVoice[]) {
-  const ukVoices = voices.filter((voice) =>
-    /^en[-_]gb(?:$|[-_])/i.test(voice.lang),
+  const ukVoices = voices.filter(
+    (voice) => /^en[-_]gb(?:$|[-_])/i.test(voice.lang) && !/\bemma\b/i.test(voice.name),
   )
+  const natural = /natural|neural|enhanced|premium/i
   return (
-    ukVoices.find((voice) =>
-      /natural|neural|enhanced|premium/i.test(voice.name),
-    ) ??
-    ukVoices.find((voice) => /google|sonia|ryan/i.test(voice.name)) ??
+    ukVoices.find((voice) => voice.localService && natural.test(voice.name)) ??
+    ukVoices.find((voice) => voice.localService && /\b(?:sonia|serena|kate|ryan|daniel)\b/i.test(voice.name)) ??
     ukVoices.find((voice) => voice.localService) ??
+    ukVoices.find((voice) => natural.test(voice.name) || /google/i.test(voice.name)) ??
     ukVoices[0]
   )
 }
@@ -61,6 +64,7 @@ export function selectBritishVoice(voices: readonly SpeechSynthesisVoice[]) {
 async function playBrowserVoice(
   text: string,
   rate: number,
+  startTimeout: number,
   signal: AbortSignal,
   started: () => void,
 ): Promise<'ended' | 'blocked' | 'unavailable'> {
@@ -91,7 +95,7 @@ async function playBrowserVoice(
   utterance.rate = rate
   currentUtterance = utterance
   return new Promise((resolve) => {
-    const timeout = window.setTimeout(() => finish('unavailable', true), 6000)
+    const timeout = window.setTimeout(() => finish('unavailable', true), startTimeout)
     function cancel() {
       finish('ended', true)
     }
@@ -127,12 +131,13 @@ export function speak(
   text: string,
   rate = 0.88,
   update?: (status: PlaybackStatus) => void,
-  continuation?: Promise<string>,
+  options?: { buddy?: boolean; continuation?: Promise<string> },
 ) {
   stopSpeaking()
   const controller = new AbortController()
   playing = controller
   const { signal } = controller
+  const { buddy, continuation } = options ?? {}
   update?.('starting')
   void play()
 
@@ -150,14 +155,23 @@ export function speak(
   ): Promise<'ended' | 'blocked' | 'unavailable'> {
     const spoken = part
       .replace(emojiInSpeech, ' ')
+      .replace(/[*_`]/g, '')
       .replace(/[ \t]{2,}/g, ' ')
       .replace(/[ \t]+([,.!?;:])/g, '$1')
       .trim()
     if (!/[\p{L}\p{N}]/u.test(spoken)) return 'ended'
 
-    return playBrowserVoice(spoken, rate, signal, () => {
+    let browserStarted = false
+    function started() {
       if (!signal.aborted) update?.('playing')
+    }
+    const status = await playBrowserVoice(spoken, rate, buddy ? 1000 : 6000, signal, () => {
+      browserStarted = true
+      started()
     }).catch(() => 'unavailable' as const)
+    if (!buddy || status === 'ended' || browserStarted || signal.aborted) return status
+    const fallback = await playBuddyAudio(spoken, rate, signal, started)
+    return status === 'blocked' && fallback === 'unavailable' ? status : fallback
   }
 
   function finish(status: PlaybackStatus) {
@@ -170,6 +184,7 @@ export function speak(
 export function playbackMessage(
   status: PlaybackStatus | undefined,
   t: (ru: string, en: string) => string,
+  buddy = false,
 ) {
   if (status === 'starting')
     return t('Готовлю британскую озвучку…', 'Preparing British audio…')
@@ -180,10 +195,12 @@ export function playbackMessage(
       'Press the speaker beside the reply to play it.',
     )
   if (status === 'unavailable')
-    return t(
-      'Британский голос недоступен. Проверь наличие English (United Kingdom) в настройках озвучки устройства.',
-      'No British voice is available. Check for an English (United Kingdom) voice in the device’s speech settings.',
-    )
+    return buddy
+      ? t('Озвучка сейчас недоступна. Можно прочитать ответ или повторить попытку.', 'Audio is temporarily unavailable. You can read the reply or try again.')
+      : t(
+          'Британский голос недоступен. Проверь наличие English (United Kingdom) в настройках озвучки устройства.',
+          'No British voice is available. Check for an English (United Kingdom) voice in the device’s speech settings.',
+        )
   return ''
 }
 
@@ -231,6 +248,4 @@ export async function makeWav(blob: Blob) {
     await context.close()
   }
 }
-import { stopDictionaryAudio } from './dictionaryAudio'
-
 export const britishLocale = 'en-GB'

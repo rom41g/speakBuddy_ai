@@ -60,6 +60,7 @@ function validChat(input: ChatRequest) {
     !['Pre-A1', 'A1'].includes(input.level) ||
     !Object.hasOwn(topics, input.topic) ||
     !Object.hasOwn(roles, input.role) ||
+    (input.spoken !== undefined && typeof input.spoken !== 'boolean') ||
     (input.book !== undefined && !academyBooks.includes(input.book)) ||
     (input.academy !== undefined &&
       (input.mode === 'free' || !getAcademyUnit(input.academy))) ||
@@ -288,20 +289,22 @@ export default {
       })
     }
     if (
-      !['/api/chat', '/api/pronunciation', '/api/dictionary'].includes(
+      !['/api/chat', '/api/speech', '/api/pronunciation', '/api/dictionary'].includes(
         url.pathname,
       )
     )
       return json({ error: 'not-found' }, 404)
     if (request.method !== 'POST') return json({ error: 'method' }, 405)
     const publicChat = url.pathname === '/api/chat'
-    if (publicChat && !allowed) return json({ error: 'origin' }, 403)
+    const buddySpeech = url.pathname === '/api/speech'
+    const publicRoute = publicChat || buddySpeech
+    if (publicRoute && !allowed) return json({ error: 'origin' }, 403)
     const localAssessment =
       local &&
       url.pathname === '/api/pronunciation' &&
       url.searchParams.get('provider') === 'local'
     if (
-      !publicChat && !localAssessment &&
+      !publicRoute && !localAssessment &&
       (!allowed ||
         !codeMatches(
           request.headers.get('X-Demo-Code') ?? '',
@@ -311,10 +314,30 @@ export default {
       return json({ error: 'access' }, 403)
 
     try {
+      const ip = request.headers.get('CF-Connecting-IP') ?? 'local'
       const rate = await env.RATE_LIMITER.limit({
-        key: request.headers.get('CF-Connecting-IP') ?? 'local',
+        key: buddySpeech ? `speech:${ip}` : ip,
       })
       if (!rate.success) return json({ error: 'limit' }, 429)
+      if (buddySpeech) {
+        if (!env.AI || env.WORKERS_AI_ENABLED === 'false')
+          return json({ error: 'unconfigured' }, 503)
+        if (!request.headers.get('Content-Type')?.startsWith('text/plain'))
+          return json({ error: 'type' }, 415)
+        const body = await bodyBytes(request, 1200)
+        if (!body) return json({ error: 'size' }, 413)
+        const text = new TextDecoder().decode(body).trim()
+        if (text.length > 300 || !/\p{Script=Latin}/u.test(text) || containsContact(text))
+          return json({ error: 'input' }, 400)
+        const audio = await env.AI.run('@cf/deepgram/aura-2-en', {
+          text,
+          speaker: 'pandora',
+          encoding: 'mp3',
+        })
+        if (!(audio instanceof ReadableStream)) return json({ error: 'upstream' }, 502)
+        headers.set('Content-Type', 'audio/mpeg')
+        return new Response(audio, { headers })
+      }
       if (url.pathname === '/api/dictionary') {
         if (!dictionary) return json({ error: 'unconfigured' }, 503)
         const word = normalizedHeadword(url.searchParams.get('q') ?? '')

@@ -2,6 +2,7 @@ import { chatPrompt } from '../shared/chatPrompt'
 import {
   asksAboutRepetition,
   chatHistory,
+  distinctCorrection,
   replyFilter,
 } from '../shared/chatReply'
 import { grammarHint } from '../shared/lessons'
@@ -37,7 +38,7 @@ export async function browserChat(
 ): Promise<Message> {
   status({ phase: 'thinking' })
   const latest = input.history.at(-1)?.content ?? ''
-  const correction = grammarHint(latest)
+  const correction = input.spoken ? undefined : distinctCorrection(input, grammarHint(latest))
   const clean = replyFilter(input)
   let displayed = ''
   const updatePreview =

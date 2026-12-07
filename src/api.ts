@@ -28,7 +28,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+async function request(path: string, init?: RequestInit) {
   if (endpoint == null) throw new Error('unconfigured')
   const response = await fetch(`${endpoint}/api/${path}`, {
     ...init,
@@ -40,5 +40,18 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await response.json().catch(() => undefined) as { error?: unknown } | undefined
     throw new ApiError(response.status, typeof body?.error === 'string' ? body.error : undefined)
   }
-  return response.json() as Promise<T>
+  return response
+}
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await request(path, init)).json() as Promise<T>
+}
+
+export async function buddyAudio(text: string, signal: AbortSignal) {
+  const response = await request('speech', {
+    method: 'POST',
+    body: text,
+    signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
+  })
+  return response.arrayBuffer()
 }
