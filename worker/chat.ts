@@ -26,8 +26,10 @@ const openRouterModels = [
 
 const workersAI = (env: ChatProviders) => env.WORKERS_AI_ENABLED === 'false' ? undefined : env.AI
 
-export const chatAvailable = (env: ChatProviders) =>
-  Boolean(workersAI(env) || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)
+export function cloudChatModel(env: ChatProviders) {
+  if (workersAI(env) || env.GROQ_API_KEY) return 'GPT-OSS 120B'
+  if (env.OPENROUTER_API_KEY) return 'Gemma 4'
+}
 
 async function completeWithWorkersAI(
   ai: NonNullable<ChatProviders['AI']>,

@@ -4,6 +4,7 @@ const endpoint = (
 
 export type Capabilities = {
   chat: boolean
+  chatModel?: string
   dictionary?: boolean
   pronunciation: 'local' | 'azure' | null
 }

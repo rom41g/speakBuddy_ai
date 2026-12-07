@@ -1,7 +1,7 @@
 import { academyBooks, academyPronunciations, getAcademyUnit } from '../shared/academy'
 import { normalizedHeadword } from '../shared/britishDictionary'
 import { cambridgePronunciation } from './cambridge'
-import { chatAvailable, generateReply } from './chat'
+import { cloudChatModel, generateReply } from './chat'
 import type { ChatProviders } from './chat'
 import { containsContact, phrases, roles, topics } from '../shared/lessons'
 import type { ChatRequest, Phrase } from '../shared/lessons'
@@ -251,7 +251,8 @@ export default {
       localOrigin &&
       ['127.0.0.1', 'localhost'].includes(url.hostname)
     const hasCode = (env.DEMO_ACCESS_CODE?.length ?? 0) >= 16
-    const chat = hasCode && chatAvailable(env)
+    const chatModel = hasCode ? cloudChatModel(env) : undefined
+    const chat = Boolean(chatModel)
     const dictionary = !!(hasCode && env.CAMBRIDGE_API_KEY)
     const azure = !!(
       hasCode &&
@@ -281,6 +282,7 @@ export default {
       }
       return json({
         chat,
+        chatModel,
         dictionary,
         pronunciation: ready ? 'local' : azure ? 'azure' : null,
       })

@@ -144,6 +144,7 @@ type Props = {
   dictionaryAccess: string
   changeAutoSpeak(enabled: boolean): void
   access: string
+  openCloudSettings?(): void
   report(change: Partial<Progress>): void
   restart(): void
 }
@@ -161,6 +162,7 @@ export default function Practice({
   dictionaryAccess,
   changeAutoSpeak,
   access,
+  openCloudSettings,
   report,
   restart,
 }: Props) {
@@ -606,6 +608,11 @@ export default function Practice({
             </p>
           </div>
           <div className="chat-tools">
+            {mode !== 'guess' && openCloudSettings && (
+              <button className="audio-toggle" type="button" onClick={openCloudSettings}>
+                {t('Подключить облачный ИИ', 'Set up cloud AI')}
+              </button>
+            )}
             {!open && (
               <span className="turns">
                 {mode === 'guess' ? `${turn}/6` : `${turn}/${target}`}{' '}

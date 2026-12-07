@@ -169,7 +169,8 @@ export default function App() {
   const [attempt, setAttempt] = useState(0)
   const [access, setAccess] = useState(readCloudAccess)
   const [cloud, setCloud] = useState(() => Boolean(access))
-  const enabledAccess = cloud ? access.trim() : ''
+  const demoCode = access.trim()
+  const enabledAccess = cloud && demoCode.length >= 16 ? demoCode : ''
   const chatAccess = cloudCapabilities?.chat !== false ? enabledAccess : ''
   const titleRef = useRef<HTMLHeadingElement>(null)
   const t: Translate = (ru, en) => (settings.lang === 'en' ? en : ru)
@@ -208,12 +209,16 @@ export default function App() {
     return () => { active = false }
   }, [])
 
-  function navigate(next: typeof screen) {
+  function navigate(next: typeof screen, focusDemoCode = false) {
     stopSpeaking()
     setScreen(next)
     setAttempt((current) => current + 1)
     window.scrollTo(0, 0)
-    requestAnimationFrame(() => titleRef.current?.focus())
+    requestAnimationFrame(() => {
+      const codeField = focusDemoCode ? document.getElementById('access') : null
+      const target = codeField ?? titleRef.current
+      target?.focus()
+    })
   }
 
   function saveStudent(profile: Student) {
@@ -586,11 +591,17 @@ export default function App() {
                 </p>
                 <div className="cloud-status">
                   <span>
-                    {t('Облачный ИИ', 'Cloud AI')} ·{' '}
-                    {capabilities.chat
-                      ? t('доступен', 'available')
-                      : t('не подключён', 'unconfigured')}
+                    {chatAccess
+                      ? t('Режим чата · облачный ИИ', 'Chat mode · cloud AI')
+                      : t('Режим чата · локальный ИИ', 'Chat mode · local AI')}
                   </span>
+                  {(capabilities.chatModel || !capabilities.chat) && (
+                    <span>
+                      {capabilities.chatModel
+                        ? `${t('Облачная модель', 'Cloud model')} · ${capabilities.chatModel}`
+                        : t('Облачный ИИ · сервер недоступен', 'Cloud AI · server unavailable')}
+                    </span>
+                  )}
                   <span>
                     Azure Speech ·{' '}
                     {capabilities.pronunciation === 'azure'
@@ -741,6 +752,9 @@ export default function App() {
                   }))
                 }
                 access={chatAccess}
+                openCloudSettings={
+                  capabilities.chat && !chatAccess ? () => navigate('teacher', true) : undefined
+                }
                 report={report}
                 restart={() => navigate(current.id)}
               />
