@@ -1,5 +1,24 @@
 let context: AudioContext | undefined
 let cached: { key: string; buffer: AudioBuffer } | undefined
+let active: AbortController | undefined
+
+export function stopPlayback() {
+  const previous = active
+  active = undefined
+  previous?.abort()
+}
+
+export function beginPlayback() {
+  stopPlayback()
+  active = new AbortController()
+  return active.signal
+}
+
+export function finishPlayback(signal: AbortSignal) {
+  if (active?.signal !== signal) return false
+  active = undefined
+  return true
+}
 
 // Request playback permission while the microphone, send or speaker button is tapped.
 export function unlockAudio() {
@@ -24,6 +43,7 @@ export async function playBufferedAudio(
     signal.throwIfAborted()
     if (cached?.key !== key) {
       const bytes = await load()
+      signal.throwIfAborted()
       const buffer = await audio.decodeAudioData(bytes)
       signal.throwIfAborted()
       cached = { key, buffer }
@@ -34,7 +54,7 @@ export async function playBufferedAudio(
     source.buffer = cached.buffer
     source.playbackRate.value = rate
     source.connect(audio.destination)
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
       function finish() {
         source.onended = null
         signal.removeEventListener('abort', cancel)
@@ -42,12 +62,18 @@ export async function playBufferedAudio(
         resolve()
       }
       function cancel() {
-        source.stop()
         finish()
+        source.stop()
       }
-      source.start()
       source.onended = finish
       signal.addEventListener('abort', cancel, { once: true })
+      try {
+        source.start()
+      } catch (error) {
+        reject(error)
+        finish()
+        return
+      }
       started?.()
     })
     return 'ended'

@@ -1,6 +1,6 @@
 import { buddyAudio } from './api'
-import { playBufferedAudio } from './audioPlayback'
-import { stopDictionaryAudio } from './dictionaryAudio'
+import { beginPlayback, finishPlayback, playBufferedAudio } from './audioPlayback'
+export { stopPlayback as stopSpeaking } from './audioPlayback'
 
 type Recognition = {
   lang: string
@@ -37,16 +37,12 @@ export const SpeechRecognition =
 
 export type PlaybackStatus =
   'starting' | 'playing' | 'ended' | 'blocked' | 'unavailable'
+type BrowserPlayback = 'ended' | 'blocked' | 'unavailable' | 'fallback' | 'start-timeout'
 
-let playing: AbortController | undefined
 let currentUtterance: SpeechSynthesisUtterance | undefined
+let browserVoiceDidStall = false
 const emojiInSpeech =
   /[0-9#*]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Emoji_Presentation}][\u200D\uFE0E\uFE0F\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*/gu
-
-export function stopSpeaking() {
-  stopDictionaryAudio()
-  playing?.abort()
-}
 
 export function selectBritishVoice(voices: readonly SpeechSynthesisVoice[]) {
   const ukVoices = voices.filter(
@@ -68,10 +64,10 @@ async function playBrowserVoice(
   startTimeout: number,
   signal: AbortSignal,
   started: () => void,
-): Promise<'ended' | 'blocked' | 'unavailable'> {
+): Promise<BrowserPlayback> {
   const synthesis = window.speechSynthesis
   if (!synthesis || typeof SpeechSynthesisUtterance === 'undefined')
-    return 'unavailable'
+    return 'fallback'
   let voices = synthesis.getVoices()
   if (!voices.length) {
     await new Promise<void>((resolve) => {
@@ -89,36 +85,61 @@ async function playBrowserVoice(
   }
   if (signal.aborted) return 'ended'
   const voice = selectBritishVoice(voices)
-  if (!voice) return 'unavailable'
+  if (!voice) return 'fallback'
   const utterance = new SpeechSynthesisUtterance(text)
   utterance.lang = britishLocale
   utterance.voice = voice
   utterance.rate = rate
   currentUtterance = utterance
   return new Promise((resolve) => {
-    const timeout = window.setTimeout(() => finish('unavailable', true), startTimeout)
+    let startedPlaying = false
+    let cancelling = false
+    let settled = false
+    let timer = window.setTimeout(() => {
+      // Only a terminal event can confirm that a queued utterance never played.
+      cancelling = true
+      timer = window.setTimeout(() => finish('start-timeout'), 350)
+      utterance.volume = 0
+      synthesis.cancel()
+    }, startTimeout)
     function cancel() {
+      utterance.volume = 0
       finish('ended', true)
     }
-    function finish(
-      status: 'ended' | 'blocked' | 'unavailable',
-      cancelAudio = false,
-    ) {
+    function finish(status: BrowserPlayback, cancelAudio = false) {
+      if (settled) return
+      settled = true
       if (currentUtterance === utterance) currentUtterance = undefined
-      window.clearTimeout(timeout)
+      window.clearTimeout(timer)
       signal.removeEventListener('abort', cancel)
-      utterance.onstart = utterance.onend = utterance.onerror = null
+      utterance.onend = utterance.onerror = null
+      if (!cancelling && !cancelAudio) utterance.onstart = null
       if (cancelAudio) synthesis.cancel()
       resolve(status)
     }
     signal.addEventListener('abort', cancel, { once: true })
     utterance.onstart = () => {
-      window.clearTimeout(timeout)
+      startedPlaying = true
+      if (settled || cancelling || signal.aborted) {
+        utterance.volume = 0
+        utterance.onstart = null
+        if (!currentUtterance || currentUtterance === utterance) synthesis.cancel()
+        return
+      }
+      window.clearTimeout(timer)
       started()
     }
-    utterance.onend = () => finish('ended')
-    utterance.onerror = (event) =>
-      finish(event.error === 'not-allowed' ? 'blocked' : 'unavailable')
+    utterance.onend = () => finish(cancelling ? 'start-timeout' : 'ended')
+    utterance.onerror = ({ error }) => {
+      if (cancelling) return finish(error === 'canceled' && !startedPlaying ? 'fallback' : 'start-timeout')
+      if (startedPlaying) return finish('unavailable')
+      if (error === 'not-allowed') return finish('blocked')
+      return finish(
+        /^(?:voice-unavailable|language-unavailable|synthesis-unavailable|synthesis-failed|network)$/.test(error)
+          ? 'fallback'
+          : 'unavailable',
+      )
+    }
     try {
       if (synthesis.paused) synthesis.resume()
       synthesis.speak(utterance)
@@ -134,11 +155,11 @@ export function speak(
   update?: (status: PlaybackStatus) => void,
   options?: { buddy?: boolean; continuation?: Promise<string> },
 ) {
-  stopSpeaking()
-  const controller = new AbortController()
-  playing = controller
-  const { signal } = controller
+  const signal = beginPlayback()
   const { buddy, continuation } = options ?? {}
+  let useCloud = Boolean(buddy && browserVoiceDidStall)
+  const stopped = () => update?.('ended')
+  signal.addEventListener('abort', stopped, { once: true })
   update?.('starting')
   void play()
 
@@ -148,7 +169,8 @@ export function speak(
       const rest = await continuation
       if (rest && !signal.aborted) status = await playPart(rest)
     }
-    finish(status)
+    signal.removeEventListener('abort', stopped)
+    if (finishPlayback(signal)) update?.(status)
   }
 
   async function playPart(
@@ -162,23 +184,22 @@ export function speak(
       .trim()
     if (!/[\p{L}\p{N}]/u.test(spoken)) return 'ended'
 
-    let browserStarted = false
     function started() {
       if (!signal.aborted) update?.('playing')
     }
-    const status = await playBrowserVoice(spoken, rate, buddy ? 1000 : 6000, signal, () => {
-      browserStarted = true
-      started()
-    }).catch(() => 'unavailable' as const)
-    if (!buddy || status === 'ended' || browserStarted || signal.aborted) return status
+    const status = useCloud ? 'fallback' : await playBrowserVoice(
+      spoken, rate, buddy ? 1000 : 6000, signal, started,
+    ).catch(() => 'unavailable' as const)
+    if (status === 'start-timeout') {
+      if (buddy) browserVoiceDidStall = true
+      return 'unavailable'
+    }
+    if (signal.aborted) return 'ended'
+    if (!buddy) return status === 'fallback' ? 'unavailable' : status
+    if (status !== 'fallback' && status !== 'blocked') return status
+    useCloud = true
     const fallback = await playBufferedAudio(`speech:${spoken}`, () => buddyAudio(spoken, signal), rate, signal, started)
     return status === 'blocked' && fallback === 'unavailable' ? status : fallback
-  }
-
-  function finish(status: PlaybackStatus) {
-    if (playing !== controller) return
-    playing = undefined
-    update?.(signal.aborted ? 'ended' : status)
   }
 }
 

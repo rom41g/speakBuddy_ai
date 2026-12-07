@@ -7,7 +7,6 @@ import type {
 } from '../shared/britishDictionary'
 import type { Translate } from './App'
 import { playDictionaryAudio } from './dictionaryAudio'
-import { stopSpeaking } from './speech'
 
 function WordAudio({
   form,
@@ -26,7 +25,6 @@ function WordAudio({
         type="button"
         aria-label={`${t('Словарное аудио', 'Dictionary audio')} ${word}${form.ipa ? ` /${form.ipa}/` : ''}`}
         onClick={() => {
-          stopSpeaking()
           void playDictionaryAudio(form).then((status) =>
             setError(status === 'blocked' || status === 'unavailable'),
           )
