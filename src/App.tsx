@@ -139,6 +139,15 @@ function useLocal<T>(key: string, fallback: T) {
   return [value, setValue] as const
 }
 
+const cloudSessionKey = 'speakbuddy-cloud-access-v1'
+function readCloudAccess() {
+  try {
+    return sessionStorage.getItem(cloudSessionKey) ?? ''
+  } catch {
+    return ''
+  }
+}
+
 export default function App() {
   const [settings, setSettings] = useLocal('speakbuddy-settings-v1', defaults)
   const [student, setStudent] = useLocal<Student>('speakbuddy-student-v1', {
@@ -151,17 +160,17 @@ export default function App() {
     emptyProgress,
   )
   const [session, setSession] = useState(emptyProgress)
-  const [capabilities, setCapabilities] = useState<Capabilities>({
-    chat: false,
-    pronunciation: null,
-  })
+  const [cloudCapabilities, setCapabilities] = useState<Capabilities>()
+  const capabilities = cloudCapabilities ?? { chat: false, dictionary: false, pronunciation: null }
   const [screen, setScreen] = useState<
     Mode | 'home' | 'teacher' | 'dictionary' | 'student'
   >(() => student.book || student.skipped ? 'home' : 'student')
   const [role, setRole] = useState<Role>('shop')
   const [attempt, setAttempt] = useState(0)
-  const [access, setAccess] = useState('')
-  const [cloud, setCloud] = useState(false)
+  const [access, setAccess] = useState(readCloudAccess)
+  const [cloud, setCloud] = useState(() => Boolean(access))
+  const enabledAccess = cloud ? access.trim() : ''
+  const chatAccess = cloudCapabilities?.chat !== false ? enabledAccess : ''
   const titleRef = useRef<HTMLHeadingElement>(null)
   const t: Translate = (ru, en) => (settings.lang === 'en' ? en : ru)
   const score = progress.finished + progress.analyses
@@ -179,13 +188,22 @@ export default function App() {
     window.speechSynthesis?.getVoices()
   }, [])
   useEffect(() => {
+    try {
+      if (enabledAccess.length >= 16) sessionStorage.setItem(cloudSessionKey, enabledAccess)
+      else sessionStorage.removeItem(cloudSessionKey)
+    } catch {
+      /* Private browsing. */
+    }
+  }, [enabledAccess])
+  useEffect(() => {
     let active = true
     api<Capabilities>('config')
       .catch(() => undefined)
       .then((config) => {
         if (!active) return
         if (config) setCapabilities(config)
-        if (!config?.chat) void prepareBrowserChat().catch(() => {})
+        if (config?.chat === false || (!config && !readCloudAccess()))
+          void prepareBrowserChat().catch(() => {})
       })
     return () => { active = false }
   }, [])
@@ -591,7 +609,7 @@ export default function App() {
                     </span>
                   )}
                 </div>
-                {(capabilities.chat ||
+                {(cloud || capabilities.chat ||
                   capabilities.dictionary ||
                   capabilities.pronunciation === 'azure') && (
                   <>
@@ -722,7 +740,7 @@ export default function App() {
                     autoSpeak: enabled,
                   }))
                 }
-                access={cloud && capabilities.chat ? access : ''}
+                access={chatAccess}
                 report={report}
                 restart={() => navigate(current.id)}
               />

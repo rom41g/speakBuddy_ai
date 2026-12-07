@@ -212,6 +212,8 @@ export default function Practice({
         active.onend =
           active.onerror =
           active.onresult =
+          active.onsoundend =
+          active.onsoundstart =
           active.onspeechend =
           active.onspeechstart =
             null
@@ -251,6 +253,7 @@ export default function Practice({
     let speechEndedAt: number | undefined
     let lastResultFinal: boolean | undefined
     let pauseTimer: number | undefined
+    let finishTimer: number | undefined
     const sessionTimer = window.setTimeout(stop, 45000)
     function clearPause() {
       window.clearTimeout(pauseTimer)
@@ -258,17 +261,25 @@ export default function Practice({
     function clear() {
       clearPause()
       window.clearTimeout(sessionTimer)
+      window.clearTimeout(finishTimer)
+    }
+    function finishWithTranscript() {
+      if (recognizer.current !== recognition) return
+      recognition.onend = recognition.onerror = null
+      try {
+        recognition.abort()
+      } finally {
+        finish()
+      }
     }
     function stop() {
       if (stopping || recognizer.current !== recognition) return
       stopping = true
       clear()
       if (speechEndedAt !== undefined && lastResultFinal && finalText && !failed) {
-        // The recogniser has already finalised the whole turn.
-        recognition.onend = recognition.onerror = null
-        recognition.abort()
-        finish()
+        finishWithTranscript()
       } else {
+        finishTimer = window.setTimeout(finishWithTranscript, heardText ? 650 : 1800)
         recognition.stop()
       }
     }
@@ -279,13 +290,17 @@ export default function Practice({
       const elapsed = speechEndedAt === undefined ? 0 : performance.now() - speechEndedAt
       pauseTimer = window.setTimeout(stop, Math.max(0, pause - elapsed))
     }
-    recognition.onspeechstart = () => {
+    recognition.onspeechstart = recognition.onsoundstart = () => {
       speechEndedAt = undefined
       clearPause()
     }
     recognition.onspeechend = () => {
       speechEndedAt ??= performance.now()
       waitForPause()
+    }
+    recognition.onsoundend = () => {
+      speechEndedAt ??= performance.now()
+      if (heardText) waitForPause()
     }
     recognition.onresult = (event) => {
       const results = Array.from(event.results)
@@ -299,11 +314,14 @@ export default function Practice({
         .join(' ')
         .trim()
       lastResultFinal = results.at(-1)?.isFinal
-      waitForPause()
+      if (stopping && lastResultFinal && heardText) finishWithTranscript()
+      else waitForPause()
     }
     recognition.onerror = (event) => {
-      clear()
-      if (event.error === 'no-speech' && finalText) return
+      if (event.error === 'no-speech' && heardText) {
+        finishWithTranscript()
+        return
+      }
       failed = true
       if (event.error !== 'aborted')
         setError(
@@ -317,6 +335,7 @@ export default function Practice({
                 'Speech recognition failed. Try again or type your answer.',
               ),
         )
+      finish()
     }
     recognition.onend = finish
     function finish() {
@@ -325,7 +344,7 @@ export default function Practice({
       micControls.current = null
       recognizer.current = null
       setListening(false)
-      const spoken = finalText || heardText
+      const spoken = heardText || finalText
       if (spoken && !failed) void submit(spoken, true)
       else if (!failed)
         setError(
@@ -581,7 +600,9 @@ export default function Practice({
             <p>
               {mode === 'guess'
                 ? t('Словарная игра', 'Vocabulary game')
-                : t('ИИ-диалог', 'AI conversation')}
+                : access
+                  ? t('Облачный ИИ', 'Cloud AI')
+                  : t('Локальный ИИ', 'Local AI')}
             </p>
           </div>
           <div className="chat-tools">

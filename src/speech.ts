@@ -12,6 +12,8 @@ type Recognition = {
     | null
   onspeechstart: (() => void) | null
   onspeechend: (() => void) | null
+  onsoundstart: (() => void) | null
+  onsoundend: (() => void) | null
   onerror: ((event: { error: string }) => void) | null
   onend: (() => void) | null
   start(): void
