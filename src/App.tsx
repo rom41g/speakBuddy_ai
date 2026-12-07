@@ -170,7 +170,7 @@ export default function App() {
   const [cloud, setCloud] = useState(() => Boolean(access))
   const demoCode = access.trim()
   const enabledAccess = cloud && demoCode.length >= 16 ? demoCode : ''
-  const chatAccess = cloudCapabilities?.chat !== false ? enabledAccess : ''
+  const extraCloudFeatures = capabilities.dictionary || capabilities.pronunciation === 'azure'
   const titleRef = useRef<HTMLHeadingElement>(null)
   const t: Translate = (ru, en) => (settings.lang === 'en' ? en : ru)
   const score = progress.finished + progress.analyses
@@ -206,16 +206,12 @@ export default function App() {
     return () => { active = false }
   }, [])
 
-  function navigate(next: typeof screen, focusDemoCode = false) {
+  function navigate(next: typeof screen) {
     stopSpeaking()
     setScreen(next)
     setAttempt((current) => current + 1)
     window.scrollTo(0, 0)
-    requestAnimationFrame(() => {
-      const codeField = focusDemoCode ? document.getElementById('access') : null
-      const target = codeField ?? titleRef.current
-      target?.focus()
-    })
+    requestAnimationFrame(() => titleRef.current?.focus())
   }
 
   function saveStudent(profile: Student) {
@@ -582,22 +578,18 @@ export default function App() {
                 <h2>{t('Облачные функции', 'Cloud features')}</h2>
                 <p>
                   {t(
-                    'Подключение для демонстрации со взрослыми. Облачный ИИ получает текст диалога, Azure Speech получает запись при запуске анализа, а Cambridge Dictionary получает отдельное слово для поиска. Используйте вымышленные данные.',
-                    'For demonstrations with adults. The cloud AI provider receives conversation text, Azure Speech receives a recording for assessment, and Cambridge Dictionary receives an individual search word. Use fictional details.',
+                    'Бадди отправляет текст диалога в облако. Для демонстрации используйте вымышленные данные.',
+                    'Buddy sends conversation text to the cloud. Use fictional details for demonstrations.',
                   )}
                 </p>
                 <div className="cloud-status">
                   <span>
-                    {chatAccess
+                    {capabilities.chat
                       ? t('Режим чата · облачный ИИ', 'Chat mode · cloud AI')
-                      : t('Режим чата · требуется подключение', 'Chat mode · setup required')}
+                      : t('Облачный ИИ · сервер недоступен', 'Cloud AI · server unavailable')}
                   </span>
-                  {(capabilities.chatModel || !capabilities.chat) && (
-                    <span>
-                      {capabilities.chatModel
-                        ? `${t('Облачная модель', 'Cloud model')} · ${capabilities.chatModel}`
-                        : t('Облачный ИИ · сервер недоступен', 'Cloud AI · server unavailable')}
-                    </span>
+                  {capabilities.chatModel && (
+                    <span>{t('Облачная модель', 'Cloud model')} · {capabilities.chatModel}</span>
                   )}
                   <span>
                     Azure Speech ·{' '}
@@ -617,12 +609,16 @@ export default function App() {
                     </span>
                   )}
                 </div>
-                {(cloud || capabilities.chat ||
-                  capabilities.dictionary ||
-                  capabilities.pronunciation === 'azure') && (
+                {extraCloudFeatures && (
                   <>
+                    <p>
+                      {t(
+                        'Azure Speech получает запись при анализе произношения. Cambridge Dictionary получает отдельное слово для поиска.',
+                        'Azure Speech receives a recording for pronunciation assessment. Cambridge Dictionary receives an individual search word.',
+                      )}
+                    </p>
                     <label htmlFor="access">
-                      {t('Код демонстрации', 'Demo access code')}
+                      {t('Код для дополнительных функций', 'Access code for optional features')}
                     </label>
                     <input
                       id="access"
@@ -639,8 +635,8 @@ export default function App() {
                         onChange={(event) => setCloud(event.target.checked)}
                       />
                       {t(
-                        'Разрешить облачные функции до закрытия вкладки',
-                        'Enable cloud features for this tab',
+                        'Разрешить дополнительные облачные функции до закрытия вкладки',
+                        'Enable optional cloud features for this tab',
                       )}
                     </label>
                   </>
@@ -720,11 +716,11 @@ export default function App() {
                 t={t}
                 showScores={settings.scores}
                 provider={
-                  capabilities.pronunciation === 'local' || (cloud && access)
+                  capabilities.pronunciation === 'local' || enabledAccess
                     ? capabilities.pronunciation
                     : null
                 }
-                access={access}
+                access={enabledAccess}
                 report={report}
               />
             ) : (
@@ -739,18 +735,12 @@ export default function App() {
                 level={level}
                 hints={settings.hints}
                 autoSpeak={settings.autoSpeak}
-                dictionaryAccess={
-                  cloud && capabilities.dictionary ? access : ''
-                }
+                dictionaryAccess={capabilities.dictionary ? enabledAccess : ''}
                 changeAutoSpeak={(enabled) =>
                   setSettings((previous) => ({
                     ...previous,
                     autoSpeak: enabled,
                   }))
-                }
-                access={chatAccess}
-                openCloudSettings={
-                  capabilities.chat && !chatAccess ? () => navigate('teacher', true) : undefined
                 }
                 report={report}
                 restart={() => navigate(current.id)}

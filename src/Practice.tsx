@@ -143,8 +143,6 @@ type Props = {
   autoSpeak: boolean
   dictionaryAccess: string
   changeAutoSpeak(enabled: boolean): void
-  access: string
-  openCloudSettings?(): void
   report(change: Partial<Progress>): void
   restart(): void
 }
@@ -161,13 +159,10 @@ export default function Practice({
   autoSpeak,
   dictionaryAccess,
   changeAutoSpeak,
-  access,
-  openCloudSettings,
   report,
   restart,
 }: Props) {
   const open = mode === 'free'
-  const canChat = mode === 'guess' || Boolean(access)
   const activity = lesson(mode, topic, role, academy)
   const [draw] = useState(() => Math.random())
   const animal = animals[Math.floor(draw * animals.length)]
@@ -242,7 +237,7 @@ export default function Practice({
   }
 
   function startMic() {
-    if (!canChat || !SpeechRecognition || recognizer.current || pending || finished) return
+    if (!SpeechRecognition || recognizer.current || pending || finished) return
     stopSpeaking()
     setError('')
     const recognition = new SpeechRecognition()
@@ -375,7 +370,7 @@ export default function Practice({
 
   async function submit(input: string, spoken = false) {
     const raw = input.trim()
-    if (!canChat || !raw || pending || finished || recognizer.current) return
+    if (!raw || pending || finished || recognizer.current) return
     if (containsContact(raw)) {
       setError(
         t(
@@ -454,10 +449,7 @@ export default function Practice({
       let requestError: ApiError | undefined
       let generated = await api<Message>('chat', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Demo-Code': access,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
         signal,
       })
@@ -502,20 +494,15 @@ export default function Practice({
         setMessages(messages)
         setDraft(text)
         setError(
-          requestError?.status === 403
+          quotaReached
             ? t(
-                'Проверь код демонстрации в режиме учителя.',
-                'Check the demo access code in Teacher Mode.',
+                'Локальный ИИ сейчас недоступен. Реплика сохранена в поле ввода.',
+                'Local AI is temporarily unavailable. Your message is still in the input field.',
               )
-            : quotaReached
-              ? t(
-                  'Локальный ИИ сейчас недоступен. Реплика сохранена в поле ввода.',
-                  'Local AI is temporarily unavailable. Your message is still in the input field.',
-                )
-              : t(
-                  'Облачный ИИ сейчас недоступен. Реплика сохранена в поле ввода.',
-                  'Cloud AI is temporarily unavailable. Your message is still in the input field.',
-                ),
+            : t(
+                'Облачный ИИ сейчас недоступен. Реплика сохранена в поле ввода.',
+                'Cloud AI is temporarily unavailable. Your message is still in the input field.',
+              ),
         )
         return
       }
@@ -610,17 +597,10 @@ export default function Practice({
                 ? t('Словарная игра', 'Vocabulary game')
                 : quotaFallback
                   ? t('Локальный ИИ · облачная квота исчерпана', 'Local AI · cloud quota reached')
-                  : access
-                    ? t('Облачный ИИ', 'Cloud AI')
-                    : t('Облачный ИИ · требуется подключение', 'Cloud AI · setup required')}
+                  : t('Облачный ИИ', 'Cloud AI')}
             </p>
           </div>
           <div className="chat-tools">
-            {mode !== 'guess' && openCloudSettings && (
-              <button className="audio-toggle" type="button" onClick={openCloudSettings}>
-                {t('Подключить облачный ИИ', 'Set up cloud AI')}
-              </button>
-            )}
             {!open && (
               <span className="turns">
                 {mode === 'guess' ? `${turn}/6` : `${turn}/${target}`}{' '}
@@ -773,7 +753,7 @@ export default function Practice({
                     ? t('Остановить запись', 'Stop listening')
                     : t('Ответить голосом', 'Reply by voice')
                 }
-                disabled={!canChat || !SpeechRecognition || pending}
+                disabled={!SpeechRecognition || pending}
                 title={t(
                   'Браузер может распознавать речь через свой сервис',
                   'Your browser may use its speech recognition service',
@@ -794,30 +774,28 @@ export default function Practice({
                   'Напиши ответ по-английски',
                   'Type an answer in English',
                 )}
-                disabled={!canChat || pending || listening}
+                disabled={pending || listening}
               />
               <button
                 className="send-button"
                 type="submit"
                 aria-label={t('Отправить ответ', 'Send answer')}
-                disabled={!canChat || !draft.trim() || pending || listening}
+                disabled={!draft.trim() || pending || listening}
               >
                 <Send size={19} />
               </button>
             </form>
             <p className="status" role="status">
               {error ||
-                (!canChat
-                  ? openCloudSettings
-                    ? t('Подключи облачный ИИ, чтобы начать диалог.', 'Set up cloud AI to start chatting.')
-                    : t('Облачный ИИ сейчас недоступен.', 'Cloud AI is temporarily unavailable.')
-                  : listening
-                    ? t('Слушаю…', 'Listening…')
-                    : !SpeechRecognition
-                      ? t(
-                          'Здесь доступен текстовый ввод.',
-                          'Text input is available in this browser.',
-                        )
+                (listening
+                  ? t('Слушаю…', 'Listening…')
+                  : !SpeechRecognition
+                    ? t(
+                        'Здесь доступен текстовый ввод.',
+                        'Text input is available in this browser.',
+                      )
+                    : mode !== 'guess' && !quotaFallback
+                      ? t('Текст реплик обрабатывается в облаке.', 'Your messages are processed in the cloud.')
                       : '')}
             </p>
           </div>

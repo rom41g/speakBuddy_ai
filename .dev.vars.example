@@ -1,4 +1,4 @@
-# Copy as .dev.vars for local use. Use a random access code of at least 16 characters.
+# Copy as .dev.vars for local use. Use a random access code of at least 16 characters for Azure Speech or Cambridge Dictionary.
 DEMO_ACCESS_CODE=""
 GROQ_API_KEY=""
 OPENROUTER_API_KEY=""

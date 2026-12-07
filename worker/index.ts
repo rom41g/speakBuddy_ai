@@ -251,7 +251,7 @@ export default {
       localOrigin &&
       ['127.0.0.1', 'localhost'].includes(url.hostname)
     const hasCode = (env.DEMO_ACCESS_CODE?.length ?? 0) >= 16
-    const chatModel = hasCode ? cloudChatModel(env) : undefined
+    const chatModel = cloudChatModel(env)
     const chat = Boolean(chatModel)
     const dictionary = !!(hasCode && env.CAMBRIDGE_API_KEY)
     const azure = !!(
@@ -294,12 +294,14 @@ export default {
     )
       return json({ error: 'not-found' }, 404)
     if (request.method !== 'POST') return json({ error: 'method' }, 405)
+    const publicChat = url.pathname === '/api/chat'
+    if (publicChat && !allowed) return json({ error: 'origin' }, 403)
     const localAssessment =
       local &&
       url.pathname === '/api/pronunciation' &&
       url.searchParams.get('provider') === 'local'
     if (
-      !localAssessment &&
+      !publicChat && !localAssessment &&
       (!allowed ||
         !codeMatches(
           request.headers.get('X-Demo-Code') ?? '',
@@ -325,7 +327,7 @@ export default {
           ),
         )
       }
-      if (url.pathname === '/api/chat') {
+      if (publicChat) {
         if (!chat) return json({ error: 'unconfigured' }, 503)
         if (
           !request.headers.get('Content-Type')?.startsWith('application/json')
