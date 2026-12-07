@@ -73,7 +73,11 @@ async function complete(
   console.warn('chat: provider rejected the request', new URL(url).hostname, response.status, providerCode)
 }
 
-export async function generateReply(env: ChatProviders, input: ChatRequest, signal: AbortSignal) {
+export async function generateReply(
+  env: ChatProviders,
+  input: ChatRequest,
+  signal: AbortSignal,
+): Promise<Message | 'quota' | undefined> {
   const ai = workersAI(env)
   const token = env.GROQ_API_KEY || env.OPENROUTER_API_KEY
   if ((!ai && !token) || signal.aborted) return
@@ -136,7 +140,10 @@ export async function generateReply(env: ChatProviders, input: ChatRequest, sign
     return reply
   } catch (error) {
     const name = error instanceof Error ? error.name : 'unknown'
-    const code = error instanceof Error ? /^\d{4}(?=:)/.exec(error.message)?.[0] : undefined
+    const code = error instanceof Error
+      ? /^(?:(?:AiError|error code):\s*)?(\d{4})(?=[:\s]|$)/i.exec(error.message)?.[1]
+      : undefined
+    if (ai && code === '3036') return 'quota'
     console.warn('chat: provider request failed', name, code)
     return undefined
   }

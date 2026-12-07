@@ -341,6 +341,7 @@ export default {
         }
         if (!validChat(input)) return json({ error: 'input' }, 400)
         const reply = await generateReply(env, input, request.signal)
+        if (reply === 'quota') return json({ error: 'quota' }, 429)
         return reply ? json(reply) : json({ error: 'upstream' }, 502)
       }
       if (!localAssessment && !azure)

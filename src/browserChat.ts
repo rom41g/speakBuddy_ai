@@ -29,16 +29,6 @@ const languageModel = (
   }
 ).LanguageModel
 
-export async function prepareBrowserChat() {
-  if (
-    (await languageModel?.availability().catch(() => 'unavailable')) ===
-    'available'
-  )
-    return
-  const { prepareLocalChat } = await import('./localChat')
-  await prepareLocalChat()
-}
-
 export async function browserChat(
   input: ChatRequest,
   signal: AbortSignal,

@@ -29,7 +29,7 @@ import type {
   Role,
   Topic,
 } from '../shared/lessons'
-import { api } from './api'
+import { api, ApiError } from './api'
 import DictionaryCard from './DictionaryCard'
 import { browserChat } from './browserChat'
 import type { ModelStatus } from './localChat'
@@ -167,6 +167,7 @@ export default function Practice({
   restart,
 }: Props) {
   const open = mode === 'free'
+  const canChat = mode === 'guess' || Boolean(access)
   const activity = lesson(mode, topic, role, academy)
   const [draw] = useState(() => Math.random())
   const animal = animals[Math.floor(draw * animals.length)]
@@ -191,6 +192,7 @@ export default function Practice({
   const [playback, setPlayback] = useState<PlaybackStatus>()
   const [modelStatus, setModelStatus] = useState<ModelStatus>()
   const [replyPreview, setReplyPreview] = useState('')
+  const [quotaFallback, setQuotaFallback] = useState(false)
   const recognizer = useRef<InstanceType<
     NonNullable<typeof SpeechRecognition>
   > | null>(null)
@@ -240,7 +242,7 @@ export default function Practice({
   }
 
   function startMic() {
-    if (!SpeechRecognition || recognizer.current || pending || finished) return
+    if (!canChat || !SpeechRecognition || recognizer.current || pending || finished) return
     stopSpeaking()
     setError('')
     const recognition = new SpeechRecognition()
@@ -373,7 +375,7 @@ export default function Practice({
 
   async function submit(input: string, spoken = false) {
     const raw = input.trim()
-    if (!raw || pending || finished || recognizer.current) return
+    if (!canChat || !raw || pending || finished || recognizer.current) return
     if (containsContact(raw)) {
       setError(
         t(
@@ -448,43 +450,47 @@ export default function Practice({
         academy: academy?.id,
         step: open ? undefined : step,
       }
-      let accessDenied = false
-      const generated = access
-        ? await api<Message>('chat', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Demo-Code': access,
-            },
-            body: JSON.stringify(payload),
-            signal,
-          })
-            .then((response) => {
-              const content = replyFilter(payload)(response.content)
-              return content ? { ...response, content } : undefined
-            })
-            .catch((cause) => {
-              accessDenied = cause instanceof Error && cause.message === '403'
-              return undefined
-            })
-        : await browserChat(
-            payload,
-            signal,
-            (status) => {
-              if (!signal.aborted) setModelStatus(status)
-            },
-            (content) => {
-              if (signal.aborted) return
-              if (!spoken) setReplyPreview(content)
-              if (content && (spoken || autoSpeak) && !resolveAudio) {
-                spokenPrefix = content
-                const continuation = new Promise<string>((resolve) => {
-                  resolveAudio = resolve
-                })
-                listen(content, continuation)
-              }
-            },
-          ).catch(() => undefined)
+      setQuotaFallback(false)
+      let requestError: ApiError | undefined
+      let generated = await api<Message>('chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Demo-Code': access,
+        },
+        body: JSON.stringify(payload),
+        signal,
+      })
+        .then((response) => {
+          const content = replyFilter(payload)(response.content)
+          return content ? { ...response, content } : undefined
+        })
+        .catch((cause) => {
+          if (cause instanceof ApiError) requestError = cause
+          return undefined
+        })
+      const quotaReached = requestError?.status === 429 && requestError.code === 'quota'
+      if (quotaReached && !signal.aborted) {
+        setQuotaFallback(true)
+        generated = await browserChat(
+          payload,
+          signal,
+          (status) => {
+            if (!signal.aborted) setModelStatus(status)
+          },
+          (content) => {
+            if (signal.aborted) return
+            if (!spoken) setReplyPreview(content)
+            if (content && (spoken || autoSpeak) && !resolveAudio) {
+              spokenPrefix = content
+              const continuation = new Promise<string>((resolve) => {
+                resolveAudio = resolve
+              })
+              listen(content, continuation)
+            }
+          },
+        ).catch(() => undefined)
+      }
       if (signal.aborted) {
         resolveAudio?.('')
         return
@@ -496,20 +502,20 @@ export default function Practice({
         setMessages(messages)
         setDraft(text)
         setError(
-          accessDenied
+          requestError?.status === 403
             ? t(
                 'Проверь код демонстрации в режиме учителя.',
                 'Check the demo access code in Teacher Mode.',
               )
-            : access
+            : quotaReached
               ? t(
-                  'Облачный ИИ сейчас недоступен. Реплика сохранена в поле ввода.',
-                  'Cloud AI is temporarily unavailable. Your message is still in the input field.',
+                  'Локальный ИИ сейчас недоступен. Реплика сохранена в поле ввода.',
+                  'Local AI is temporarily unavailable. Your message is still in the input field.',
                 )
               : t(
-                'Бадди не смог ответить. Твоя реплика в поле ввода, её можно отправить ещё раз.',
-                'Buddy could not reply. Your message is still in the input field so you can send it again.',
-              ),
+                  'Облачный ИИ сейчас недоступен. Реплика сохранена в поле ввода.',
+                  'Cloud AI is temporarily unavailable. Your message is still in the input field.',
+                ),
         )
         return
       }
@@ -602,9 +608,11 @@ export default function Practice({
             <p>
               {mode === 'guess'
                 ? t('Словарная игра', 'Vocabulary game')
-                : access
-                  ? t('Облачный ИИ', 'Cloud AI')
-                  : t('Локальный ИИ', 'Local AI')}
+                : quotaFallback
+                  ? t('Локальный ИИ · облачная квота исчерпана', 'Local AI · cloud quota reached')
+                  : access
+                    ? t('Облачный ИИ', 'Cloud AI')
+                    : t('Облачный ИИ · требуется подключение', 'Cloud AI · setup required')}
             </p>
           </div>
           <div className="chat-tools">
@@ -765,7 +773,7 @@ export default function Practice({
                     ? t('Остановить запись', 'Stop listening')
                     : t('Ответить голосом', 'Reply by voice')
                 }
-                disabled={!SpeechRecognition || pending}
+                disabled={!canChat || !SpeechRecognition || pending}
                 title={t(
                   'Браузер может распознавать речь через свой сервис',
                   'Your browser may use its speech recognition service',
@@ -786,27 +794,31 @@ export default function Practice({
                   'Напиши ответ по-английски',
                   'Type an answer in English',
                 )}
-                disabled={pending || listening}
+                disabled={!canChat || pending || listening}
               />
               <button
                 className="send-button"
                 type="submit"
                 aria-label={t('Отправить ответ', 'Send answer')}
-                disabled={!draft.trim() || pending || listening}
+                disabled={!canChat || !draft.trim() || pending || listening}
               >
                 <Send size={19} />
               </button>
             </form>
             <p className="status" role="status">
               {error ||
-                (listening
-                  ? t('Слушаю…', 'Listening…')
-                  : !SpeechRecognition
-                    ? t(
-                        'Здесь доступен текстовый ввод.',
-                        'Text input is available in this browser.',
-                      )
-                    : '')}
+                (!canChat
+                  ? openCloudSettings
+                    ? t('Подключи облачный ИИ, чтобы начать диалог.', 'Set up cloud AI to start chatting.')
+                    : t('Облачный ИИ сейчас недоступен.', 'Cloud AI is temporarily unavailable.')
+                  : listening
+                    ? t('Слушаю…', 'Listening…')
+                    : !SpeechRecognition
+                      ? t(
+                          'Здесь доступен текстовый ввод.',
+                          'Text input is available in this browser.',
+                        )
+                      : '')}
             </p>
           </div>
         )}

@@ -22,6 +22,12 @@ export type Assessment = {
   }[]
 }
 
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly code?: string) {
+    super(String(status))
+  }
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (endpoint == null) throw new Error('unconfigured')
   const response = await fetch(`${endpoint}/api/${path}`, {
@@ -30,6 +36,9 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       ? AbortSignal.any([init.signal, AbortSignal.timeout(28000)])
       : AbortSignal.timeout(28000),
   })
-  if (!response.ok) throw new Error(String(response.status))
+  if (!response.ok) {
+    const body = await response.json().catch(() => undefined) as { error?: unknown } | undefined
+    throw new ApiError(response.status, typeof body?.error === 'string' ? body.error : undefined)
+  }
   return response.json() as Promise<T>
 }

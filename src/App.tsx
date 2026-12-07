@@ -23,7 +23,6 @@ import { roles, topics } from '../shared/lessons'
 import type { Lang, Level, Mode, Role, Topic } from '../shared/lessons'
 import { api } from './api'
 import type { Capabilities } from './api'
-import { prepareBrowserChat } from './browserChat'
 import AcademyPicker from './AcademyPicker'
 import AcademyDictionary from './AcademyDictionary'
 import Practice from './Practice'
@@ -203,8 +202,6 @@ export default function App() {
       .then((config) => {
         if (!active) return
         if (config) setCapabilities(config)
-        if (config?.chat === false || (!config && !readCloudAccess()))
-          void prepareBrowserChat().catch(() => {})
       })
     return () => { active = false }
   }, [])
@@ -593,7 +590,7 @@ export default function App() {
                   <span>
                     {chatAccess
                       ? t('Режим чата · облачный ИИ', 'Chat mode · cloud AI')
-                      : t('Режим чата · локальный ИИ', 'Chat mode · local AI')}
+                      : t('Режим чата · требуется подключение', 'Chat mode · setup required')}
                   </span>
                   {(capabilities.chatModel || !capabilities.chat) && (
                     <span>
