@@ -57,16 +57,16 @@ npm run dev
 
 Публичная версия работает на GitHub Pages. GitHub Actions собирает и публикует `dist/`. В настройках репозитория источником Pages служит GitHub Actions. Для облачных функций запросы идут в Cloudflare Worker. Он хранит ключи, ограничивает частоту обращений и требует отдельный код доступа к демонстрации.
 
-### Облачный ИИ-диалог через Groq Free
+### Облачный ИИ-диалог через Workers AI
 
-1. Для локальной проверки скопируйте `.dev.vars.example` в `.dev.vars`. Задайте `GROQ_API_KEY` с аккаунта Groq Free и случайный `DEMO_ACCESS_CODE` длиной от 16 символов. Во втором терминале запустите `npm run worker:dev`.
-2. Для публикации создайте профиль `npx wrangler auth create speakbuddy`, выберите выделенный аккаунт проекта на тарифе Workers Free и привяжите профиль командой `npx wrangler auth activate speakbuddy` в каталоге проекта. Проверьте аккаунт командой `npx wrangler whoami`. Опубликуйте Worker через `npm run worker:deploy -- --profile speakbuddy`, затем сохраните `DEMO_ACCESS_CODE` и `GROQ_API_KEY` как секреты Worker.
+1. Для локальной проверки скопируйте `.dev.vars.example` в `.dev.vars` и задайте случайный `DEMO_ACCESS_CODE` длиной от 16 символов. Для запросов к Workers AI с выделенного аккаунта Workers Free запустите `npx wrangler dev --port 8787`. Команда `npm run worker:dev` запускает локальный Worker для проверки без привязки Workers AI.
+2. Для публикации создайте профиль `npx wrangler auth create speakbuddy`, выберите выделенный аккаунт проекта на тарифе Workers Free и привяжите профиль командой `npx wrangler auth activate speakbuddy` в каталоге проекта. Проверьте аккаунт командой `npx wrangler whoami`. Опубликуйте Worker через `npm run worker:deploy -- --profile speakbuddy`, затем сохраните `DEMO_ACCESS_CODE` как секрет Worker.
 3. В `Settings → Secrets and variables → Actions → Variables` задайте `VITE_API_BASE_URL` с HTTPS-адресом Worker. Запустите workflow публикации снова. Если изменился домен сайта, обновите `ALLOWED_ORIGINS` в `wrangler.toml`.
 4. В режиме учителя введите код демонстрации и включите облачные функции. Попросите взрослого отвечать вымышленными данными.
 
-Cloudflare Worker отправляет текст диалога в GPT-OSS 120B через Groq. Если облачный ИИ недоступен, бот показывает ошибку и сохраняет реплику для повторной отправки. Модель возвращает текст диалога и при необходимости короткую грамматическую подсказку.
+Cloudflare Worker отправляет текст диалога в GPT-OSS 120B через привязку Workers AI. Отдельный ключ модели не нужен. Если облачный ИИ недоступен, бот показывает ошибку и сохраняет реплику для повторной отправки. Модель возвращает текст диалога и при необходимости короткую грамматическую подсказку.
 
-[Квоты Groq](https://console.groq.com/docs/rate-limits) · [Профили Wrangler](https://developers.cloudflare.com/workers/wrangler/profiles/)
+[Квота Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/) · [Профили Wrangler](https://developers.cloudflare.com/workers/wrangler/profiles/)
 
 ### Локальное произношение через Pronunciada
 

@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "worker:dev": "wrangler dev --port 8787",
+    "worker:dev": "wrangler dev --local --port 8787 --var WORKERS_AI_ENABLED:false",
     "worker:deploy": "wrangler deploy"
   },
   "dependencies": {
