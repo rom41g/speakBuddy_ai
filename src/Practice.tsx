@@ -408,41 +408,43 @@ export default function Practice({
         academy: academy?.id,
         step: open ? undefined : step,
       }
-      const generated =
-        (access
-          ? await api<Message>('chat', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'X-Demo-Code': access,
-              },
-              body: JSON.stringify(payload),
-              signal,
+      let accessDenied = false
+      const generated = access
+        ? await api<Message>('chat', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Demo-Code': access,
+            },
+            body: JSON.stringify(payload),
+            signal,
+          })
+            .then((response) => {
+              const content = replyFilter(payload)(response.content)
+              return content ? { ...response, content } : undefined
             })
-              .then((response) => {
-                const content = replyFilter(payload)(response.content)
-                return content ? { ...response, content } : undefined
-              })
-              .catch(() => undefined)
-          : undefined) ??
-        (await browserChat(
-          payload,
-          signal,
-          (status) => {
-            if (!signal.aborted) setModelStatus(status)
-          },
-          (content) => {
-            if (signal.aborted) return
-            if (!spoken) setReplyPreview(content)
-            if (content && (spoken || autoSpeak) && !resolveAudio) {
-              spokenPrefix = content
-              const continuation = new Promise<string>((resolve) => {
-                resolveAudio = resolve
-              })
-              listen(content, continuation)
-            }
-          },
-        ).catch(() => undefined))
+            .catch((cause) => {
+              accessDenied = cause instanceof Error && cause.message === '403'
+              return undefined
+            })
+        : await browserChat(
+            payload,
+            signal,
+            (status) => {
+              if (!signal.aborted) setModelStatus(status)
+            },
+            (content) => {
+              if (signal.aborted) return
+              if (!spoken) setReplyPreview(content)
+              if (content && (spoken || autoSpeak) && !resolveAudio) {
+                spokenPrefix = content
+                const continuation = new Promise<string>((resolve) => {
+                  resolveAudio = resolve
+                })
+                listen(content, continuation)
+              }
+            },
+          ).catch(() => undefined)
       if (signal.aborted) {
         resolveAudio?.('')
         return
@@ -454,10 +456,20 @@ export default function Practice({
         setMessages(messages)
         setDraft(text)
         setError(
-          t(
-            'Бадди не смог ответить. Твоя реплика в поле ввода, её можно отправить ещё раз.',
-            'Buddy could not reply. Your message is still in the input field so you can send it again.',
-          ),
+          accessDenied
+            ? t(
+                'Проверь код демонстрации в режиме учителя.',
+                'Check the demo access code in Teacher Mode.',
+              )
+            : access
+              ? t(
+                  'Облачный ИИ сейчас недоступен. Реплика сохранена в поле ввода.',
+                  'Cloud AI is temporarily unavailable. Your message is still in the input field.',
+                )
+              : t(
+                'Бадди не смог ответить. Твоя реплика в поле ввода, её можно отправить ещё раз.',
+                'Buddy could not reply. Your message is still in the input field so you can send it again.',
+              ),
         )
         return
       }

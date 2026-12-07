@@ -177,12 +177,17 @@ export default function App() {
   }, [settings.lang])
   useEffect(() => {
     window.speechSynthesis?.getVoices()
-    void prepareBrowserChat().catch(() => {})
   }, [])
   useEffect(() => {
+    let active = true
     api<Capabilities>('config')
-      .then(setCapabilities)
-      .catch(() => {})
+      .catch(() => undefined)
+      .then((config) => {
+        if (!active) return
+        if (config) setCapabilities(config)
+        if (!config?.chat) void prepareBrowserChat().catch(() => {})
+      })
+    return () => { active = false }
   }, [])
 
   function navigate(next: typeof screen) {
@@ -557,13 +562,13 @@ export default function App() {
                 <h2>{t('Облачные функции', 'Cloud features')}</h2>
                 <p>
                   {t(
-                    'Подключение для демонстрации со взрослыми. OpenRouter получает текст диалога, Azure Speech получает запись при запуске анализа, а Cambridge Dictionary получает отдельное слово для поиска. Используйте вымышленные данные.',
-                    'For demonstrations with adults. OpenRouter receives conversation text, Azure Speech receives a recording for assessment, and Cambridge Dictionary receives an individual search word. Use fictional details.',
+                    'Подключение для демонстрации со взрослыми. Облачный ИИ получает текст диалога, Azure Speech получает запись при запуске анализа, а Cambridge Dictionary получает отдельное слово для поиска. Используйте вымышленные данные.',
+                    'For demonstrations with adults. The cloud AI provider receives conversation text, Azure Speech receives a recording for assessment, and Cambridge Dictionary receives an individual search word. Use fictional details.',
                   )}
                 </p>
                 <div className="cloud-status">
                   <span>
-                    OpenRouter ·{' '}
+                    {t('Облачный ИИ', 'Cloud AI')} ·{' '}
                     {capabilities.chat
                       ? t('доступен', 'available')
                       : t('не подключён', 'unconfigured')}

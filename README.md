@@ -24,7 +24,7 @@
 
 В разделе **Словарь** выбери юнит или введи английское слово либо русский перевод. В карточках есть британская IPA, перевод в учебном значении и отдельное аудио. Карточку также можно вызвать в разговоре вопросом `How do you pronounce pencil case?` или `Что значит pencil case?`. Для разных форм `read` доступны отдельные кнопки воспроизведения. Звуки для словарных карточек воспроизводятся из записей. Для диалогов применяется голос Бадди.
 
-**Свободный чат**, **AI Conversation**, **Role Play** и **Describe the Picture** учитывают последние реплики. В упражнениях модель получает стартовый вопрос Бадди, тему и лексику юнита. В свободном чате тему задаёт ученик. При доступности используется встроенная модель браузера. В остальных случаях SpeakBuddy заранее загружает локальную Liquid LFM2.5 1.2B Instruct (около 731 МБ). При экономии трафика, доступной оценке памяти до 2 ГБ или ошибке загрузки основной модели используется Qwen3 0.6B (около 397 МБ). Модели кэшируются в браузере для следующих запусков. Реплики обрабатываются локально, если учитель не включил OpenRouter. [Liquid LFM2.5 GGUF](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF) · [Лицензия Liquid AI](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/blob/main/LICENSE) · [Qwen3 0.6B GGUF](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF) · [Wllama](https://github.com/ngxson/wllama)
+**Свободный чат**, **AI Conversation**, **Role Play** и **Describe the Picture** учитывают последние реплики. В упражнениях модель получает стартовый вопрос Бадди, тему и лексику юнита. В свободном чате тему задаёт ученик. Облачный диалог работает через Worker без загрузки модели в браузер. Для локального диалога используется встроенная модель браузера, если она доступна, или Liquid LFM2.5 1.2B Instruct (около 731 МБ). При экономии трафика, доступной оценке памяти до 2 ГБ или ошибке загрузки Liquid используется Qwen3 0.6B (около 397 МБ). Загруженные модели кэшируются в браузере. [Liquid LFM2.5 GGUF](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF) · [Лицензия Liquid AI](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/blob/main/LICENSE) · [Qwen3 0.6B GGUF](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF) · [Wllama](https://github.com/ngxson/wllama)
 
 ### Academy Stars
 
@@ -57,16 +57,16 @@ npm run dev
 
 Публичная версия работает на GitHub Pages. GitHub Actions собирает и публикует `dist/`. В настройках репозитория источником Pages служит GitHub Actions. Для облачных функций запросы идут в Cloudflare Worker. Он хранит ключи, ограничивает частоту обращений и требует отдельный код доступа к демонстрации.
 
-### ИИ-диалог через OpenRouter
+### Облачный ИИ-диалог через Groq Free
 
-1. Для локальной проверки скопируйте `.dev.vars.example` в `.dev.vars`. Задайте `OPENROUTER_API_KEY` и случайный `DEMO_ACCESS_CODE` длиной от 16 символов. Во втором терминале запустите `npm run worker:dev` и обновите страницу.
-2. Для сайта войдите в Cloudflare Wrangler через `npx wrangler login`, затем запустите `npm run worker:deploy`. Сохраните секреты командами `npx wrangler secret put OPENROUTER_API_KEY` и `npx wrangler secret put DEMO_ACCESS_CODE`.
+1. Для локальной проверки скопируйте `.dev.vars.example` в `.dev.vars`. Задайте `GROQ_API_KEY` с аккаунта Groq Free и случайный `DEMO_ACCESS_CODE` длиной от 16 символов. Во втором терминале запустите `npm run worker:dev`.
+2. Для публикации создайте профиль `npx wrangler auth create speakbuddy`, выберите выделенный аккаунт проекта на тарифе Workers Free и привяжите профиль командой `npx wrangler auth activate speakbuddy` в каталоге проекта. Проверьте аккаунт командой `npx wrangler whoami`. Опубликуйте Worker через `npm run worker:deploy -- --profile speakbuddy`, затем сохраните `DEMO_ACCESS_CODE` и `GROQ_API_KEY` как секреты Worker.
 3. В `Settings → Secrets and variables → Actions → Variables` задайте `VITE_API_BASE_URL` с HTTPS-адресом Worker. Запустите workflow публикации снова. Если изменился домен сайта, обновите `ALLOWED_ORIGINS` в `wrangler.toml`.
 4. В режиме учителя введите код демонстрации и включите облачные функции. Попросите взрослого отвечать вымышленными данными.
 
-Основная модель — `google/gemma-4-31b-it:free`. При недоступности модели сервер пробует `openrouter/free`. При сбое OpenRouter сайт использует браузерную модель. Идентификатор модели доступен в ответе API. Модель работает с текстом и может дать краткую лексико-грамматическую подсказку.
+Cloudflare Worker отправляет текст диалога в GPT-OSS 120B через Groq. Если облачный ИИ недоступен, бот показывает ошибку и сохраняет реплику для повторной отправки. Модель возвращает текст диалога и при необходимости короткую грамматическую подсказку.
 
-[Модель Gemma в OpenRouter](https://openrouter.ai/google/gemma-4-31b-it:free) · [Ограничения OpenRouter](https://openrouter.ai/docs/api/reference/limits)
+[Квоты Groq](https://console.groq.com/docs/rate-limits) · [Профили Wrangler](https://developers.cloudflare.com/workers/wrangler/profiles/)
 
 ### Локальное произношение через Pronunciada
 
